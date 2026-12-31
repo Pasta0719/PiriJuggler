@@ -21,6 +21,8 @@ public final class JugglerGodAssets {
     public static Identifier texture(String machineType, String ordinaryPath) {
         if("HYPER_DOG".equals(machineType)&&ordinaryPath.startsWith("symbols/"))
             return Identifier.of("piri","textures/gui/original_at/"+ordinaryPath);
+        if("NO_LCD".equals(machineType)&&ordinaryPath.startsWith("symbols/"))
+            return Identifier.of("piri","textures/gui/no_lcd/"+ordinaryPath);
         Identifier ordinary = Identifier.of("piri", "textures/" + ordinaryPath);
         if (!"JUGGLER_GOD".equals(machineType)&&!"JUGGLER_GOD_EXTREME".equals(machineType)) return ordinary;
         Identifier dedicated = Identifier.of("piri", "textures/juggler_god/" + ordinaryPath);

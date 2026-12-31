@@ -76,7 +76,13 @@ public final class GameStore {
                         db.sql("INSERT INTO juggler_god_history(machine_id,business_period_id,event_type,games,occurred_at) VALUES(?,?,'GOD',?,?)",before.machine(),period,current,after.number("last_activity"));
                         db.sql("INSERT INTO bonus_history(machine_id,business_period_id,bonus_type,games,occurred_at) VALUES(?,?,'BIG',0,?)",before.machine(),period,after.number("last_activity"));
                     }else{
-                        db.sql("INSERT INTO bonus_history(machine_id,business_period_id,bonus_type,games,occurred_at) VALUES(?,?,?,?,?)",before.machine(),period,action.bonusStarted(),current,after.number("last_activity"));
+                        // A bonus counted while a bonus/AT is already running
+                        // (NO_LCD continuation red sets and blue stocks) has
+                        // zero normal games since the previous counted bonus,
+                        // like a GOD-chain BIG; current_games itself still
+                        // resets only when the whole bonus/AT ends.
+                        boolean inBonus=before.state().name().startsWith("BIG_")||before.state().name().startsWith("REG_");
+                        db.sql("INSERT INTO bonus_history(machine_id,business_period_id,bonus_type,games,occurred_at) VALUES(?,?,?,?,?)",before.machine(),period,action.bonusStarted(),inBonus?0:current,after.number("last_activity"));
                     }
                 }
                 if(action.bonusEnded())current=0;

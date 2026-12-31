@@ -173,5 +173,10 @@
         "stream": true
       }
     ]
+  },
+  "hyper_dog_cz_success": {
+    "sounds": [
+      "piri:hyper_dog_cz_success"
+    ]
   }
 }

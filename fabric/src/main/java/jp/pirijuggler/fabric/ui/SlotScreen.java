@@ -52,7 +52,7 @@ public final class SlotScreen extends Screen {
         c.getMatrices().push();c.getMatrices().translate(v.x(),v.y(),0);c.getMatrices().scale((float)v.scale(),(float)v.scale(),1);
 
         if(isJugglerGod(view.machineType()))godCabinetPanel(c,SlotLayout.CABINET);
-        else panel(c,SlotLayout.CABINET,color("SKILL_STOP".equals(view.machineType())?"SKILL_STOP_CABINET_BG":"CABINET_BG"));
+        else panel(c,SlotLayout.CABINET,color("SKILL_STOP".equals(view.machineType())||"NO_LCD".equals(view.machineType())?"SKILL_STOP_CABINET_BG":"CABINET_BG"));
         panel(c,SlotLayout.DATA,color("DISPLAY_BG"));
         panel(c,SlotLayout.DATA_LEFT,color("DISPLAY_BG"));
         panel(c,SlotLayout.DATA_RIGHT,color("DISPLAY_BG"));
@@ -64,6 +64,10 @@ public final class SlotScreen extends Screen {
             if(view.godFreeze()&&godMs>=35)drawGodReelWindow(c,reel,x,godMs);
             else{
                 int reelBg=isJugglerGod(view.machineType())?color("JUGGLER_GOD_REEL_BG"):color("REEL_BG");
+                // NO_LCD omen tint (weak pale blue / strong pale red)
+                // with the eye-stop judgement flash on top (see
+                // NoLcdOmenTint / NoLcdFlash).
+                if("NO_LCD".equals(view.machineType()))reelBg=view.noLcdReelBackground(reel,reelBg);
                 c.fill(x,300,x+270,690,reelBg);
                 drawReelSymbols(c,reel,x);
             }
@@ -71,6 +75,9 @@ public final class SlotScreen extends Screen {
         }
         var lamp=SlotLayout.LAMP;String name="lamp/piri_chance_"+(view.lampOn()?"on":"off")+".png";
         boolean godMachine=isJugglerGod(view.machineType());
+        // PIRI CHANCE lamp, NO_LCD included: it blinks during the
+        // omen-entry reverse spin and otherwise follows the server lamp
+        // state (see SlotViewState.lampOn / NoLcdChanceLamp).
         if(view.lampOn())for(int[] offset:new int[][]{{-4,0},{4,0},{0,4}}){
             if(godMachine)textureFitActual(c,name,lamp.x()+offset[0],lamp.y()+offset[1],lamp.w(),lamp.h(),.18f,1);
             else texture(c,name,lamp.x()+offset[0],lamp.y()+offset[1],lamp.w(),lamp.h(),512,256,.18f);
@@ -92,7 +99,13 @@ public final class SlotScreen extends Screen {
         String[] labels={"CREDIT","BET","PAY","MEDALS"},fields={"credit","bet","pay","heldMedals"};
         for(int n=0;n<4;n++){int x=690+n*198;text(c,labels[n],x,725,2,false);text(c,view.value(fields[n]),x,758,3,false);}
         String state=view.value("gameState");if(state.equals("REPLAY_READY"))text(c,"REPLAY",1050,816,2,true);
-        if(state.startsWith("BIG_")||state.startsWith("REG_"))text(c,"SKILL_STOP".equals(view.machineType())?"残り "+view.skillRemaining()+"G":"COUNT "+view.value("bonusCount"),1090,816,2,true);
+        if("NO_LCD".equals(view.machineType())){
+            // Blue-7 stock icon: lit only while a stock set remains behind the current set.
+            textureTint(c,"symbols/blue7.png",1390,820,150,58,320,320,1,view.noLcdBlueStockLamp()?1:.18f);
+            // No phase/remaining text: this is a no-LCD machine; the omen
+            // and AT state are read from reel control, the chance lamp and
+            // the blue-7 icon only.
+        }else if(state.startsWith("BIG_")||state.startsWith("REG_"))text(c,"SKILL_STOP".equals(view.machineType())?"残り "+view.skillRemaining()+"G":"COUNT "+view.value("bonusCount"),1090,816,2,true);
         for(var control:SlotLayout.CONTROLS)drawControl(c,control,v.logicalX(mouseX),v.logicalY(mouseY));
         String message=input.closing()?"離席処理中…":errorText();if(!message.isEmpty())text(c,message,1040,990,2,true);
         c.getMatrices().pop();
@@ -101,10 +114,10 @@ public final class SlotScreen extends Screen {
         double phase=view.phase(reel);int middle=(int)Math.floor(phase);double fraction=phase-middle;
         for(int row=-2;row<=2;row++){
             String symbol=UiConstants.symbol(view.machineType(),reel,middle+row);
-            boolean wide=symbol.equals("seven")||symbol.equals("bar");
+            boolean wide=symbol.equals("seven")||symbol.equals("bar")||("NO_LCD".equals(view.machineType())&&(symbol.equals("red7")||symbol.equals("blue7")||symbol.equals("strong_bar")));
             int textureWidth=wide?320:256,textureHeight=256;
             int ordinarySymbolWidth=wide?230:130;
-            int ordinarySymbolHeight=symbol.equals("bar")?150:130;
+            int ordinarySymbolHeight=symbol.equals("bar")||symbol.equals("strong_bar")?150:130;
             boolean godLarge=symbol.equals("seven")||symbol.equals("grape")||symbol.equals("replay");
             int godSymbolWidth=symbol.equals("bar")?230:godLarge?230:130;
             int godSymbolHeight=symbol.equals("bar")?150:godLarge?150:130;

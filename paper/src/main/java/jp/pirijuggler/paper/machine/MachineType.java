@@ -14,5 +14,6 @@ public enum MachineType {
     DISC,
     SKILL_STOP,
     PACHINKO,
-    HYPER_DOG // reserved: public creation/selection is intentionally disabled until Phase04+ integration
+    HYPER_DOG, // reserved: public creation/selection is intentionally disabled until Phase04+ integration
+    NO_LCD
 }

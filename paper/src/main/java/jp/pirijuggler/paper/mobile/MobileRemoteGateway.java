@@ -1104,6 +1104,7 @@ function delta(profile,e){
  e=Math.max(0,e);
  if(profile==="NORMAL"){if(e<=.150)return 0;if(e<.500)return-.5*(28/.350)*(e-.150)*(e-.150);return-4.9-28*(e-.500)}
  if(profile==="REVERSE_500MS"){if(e<.500)return 12*e;if(e<.800)return 6-.5*(28/.300)*(e-.500)*(e-.500);return 1.8-28*(e-.800)}
+ if(profile==="REVERSE_FAST"){if(e<.400)return 42*e;if(e<.700)return 16.8+42*(e-.400)-140*(e-.400)*(e-.400);return 16.8-42*(e-.700)}
  return-28*e;
 }
 function endpoint(from,target){let e=target;while(e>from)e-=21;return e}

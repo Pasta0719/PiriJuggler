@@ -75,6 +75,37 @@ public record Session(Map<String, Object> snapshot) {
             boolean spinning=state()==GameState.BIG_SPINNING||state()==GameState.REG_SPINNING;
             json.addProperty("skillChallenge",spinning&&ms.has("skillChallenge")?ms.get("skillChallenge").getAsString():"AUTO");
         }
+        if(ms!=null&&ms.has("noLcdPhase")){
+            String phase=ms.get("noLcdPhase").getAsString();
+            String publicPhase=switch(phase){
+                case "OMEN" -> "STRONG".equals(ms.has("noLcdOmenKind")?ms.get("noLcdOmenKind").getAsString():"WEAK")
+                        ?"OMEN_STRONG":"OMEN_WEAK";
+                default -> phase;
+            };
+            json.addProperty("noLcdPhase",publicPhase);
+            int remaining=phase.equals("OMEN")
+                    ?(ms.has("noLcdOmenRemaining")?ms.get("noLcdOmenRemaining").getAsInt():0)
+                    :(ms.has("noLcdAtRemaining")?ms.get("noLcdAtRemaining").getAsInt():0);
+            json.addProperty("noLcdRemaining",phase.equals("NORMAL")?0:remaining);
+            json.addProperty("noLcdBlueStockLamp",phase.equals("AT_BLUE")
+                    &&ms.has("noLcdBlueSets")&&ms.get("noLcdBlueSets").getAsInt()>1);
+            // Reverse-spin presentation timing for spectators joining or
+            // refreshing inside the 700 ms window (see NoLcdGame.autoFinish).
+            if(ms.has("noLcdReverseStartMs"))
+                json.addProperty("noLcdReverseStartMs",ms.get("noLcdReverseStartMs").getAsLong());
+            if(ms.has("noLcdReverseEntry"))
+                json.addProperty("noLcdReverseEntry",ms.get("noLcdReverseEntry").getAsBoolean());
+            if(ms.has("noLcdReversePhase"))
+                json.addProperty("noLcdReversePhase",ms.get("noLcdReversePhase").getAsString());
+            if(ms.has("noLcdReverseDisplayedPhase"))
+                json.addProperty("noLcdReverseDisplayedPhase",ms.get("noLcdReverseDisplayedPhase").getAsString());
+            if(ms.has("noLcdReverseDisplayedRemaining"))
+                json.addProperty("noLcdReverseDisplayedRemaining",ms.get("noLcdReverseDisplayedRemaining").getAsInt());
+            if(ms.has("noLcdReverseDisplayedBlueStockLamp"))
+                json.addProperty("noLcdReverseDisplayedBlueStockLamp",ms.get("noLcdReverseDisplayedBlueStockLamp").getAsBoolean());
+            if(ms.has("noLcdReverseDisplayedLampOn"))
+                json.addProperty("noLcdReverseDisplayedLampOn",ms.get("noLcdReverseDisplayedLampOn").getAsBoolean());
+        }
         if(ms!=null&&ms.has("godFreeze"))json.addProperty("godFreeze",ms.get("godFreeze").getAsBoolean());
         if(ms!=null&&ms.has("jgMode")){
             json.addProperty("godPresentationStartMs",ms.has("godPresentationStartMs")?ms.get("godPresentationStartMs").getAsLong():0L);

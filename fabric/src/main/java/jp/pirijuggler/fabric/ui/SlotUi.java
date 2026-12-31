@@ -70,13 +70,30 @@ public final class SlotUi {
                         pendingBigBgmAt=-1L;pendingBigBgmName=null;pendingGodHitSound=null;
                         PiriSounds.stopAll();
                     }
-                    if(!resumed)PiriSounds.queue(godFreeze?special("juggler_god_god_freeze","god_freeze"):sound("lever"),1,0);
+                    boolean noLcdReverse="NO_LCD".equals(view.machineType())&&"REVERSE_FAST".equals(b.get("animation").getAsString());
+                    if(!resumed&&noLcdReverse){
+                        // NO_LCD reverse announcement: dedicated sound at spin
+                        // start (instead of the lever sound), notice when all
+                        // reels stop together at 700 ms. The jingle is about
+                        // 1.87 s and still loud at 700 ms, so fade it out over
+                        // 550-700 ms; the notice then lands on silence instead
+                        // of being buried. HYPER_DOG playback is unchanged.
+                        PiriSounds.queueWithFadeOut("hyper_dog_cz_success",550_000_000L,150_000_000L);
+                        PiriSounds.queueAfter(sound("notice"),1,0,700_000_000L);
+                    }else if(!resumed)PiriSounds.queue(godFreeze?special("juggler_god_god_freeze","god_freeze"):sound("lever"),1,0);
                     if(godBigAudioActive&&"BIG_SPINNING".equals(view.value("gameState")))
                         PiriSounds.startLoop(special("juggler_god_god_big_bgm",sound("big_bgm")));
                 }
             }
             case TENPAI_SOUND -> {if(view.matchesSpin(b))PiriSounds.queue(sound("tenpai"),1,0);}
-            case PAYOUT -> PiriSounds.queue(sound("payout"),1,0);
+            case PAYOUT -> {
+                // The payout packet is scheduled from the server stop
+                // duration; if the visual stop is still landing (late
+                // REEL_STOP reply), hold the sound until it does.
+                long delay="NO_LCD".equals(view.machineType())?view.visualStopRemainingNanos():0L;
+                if(delay>0)PiriSounds.queueAfter(sound("payout"),1,0,delay);
+                else PiriSounds.queue(sound("payout"),1,0);
+            }
             case BONUS_START -> {
                 if(b.has("bonusType")){
                     String type=b.get("bonusType").getAsString();
@@ -91,12 +108,16 @@ public final class SlotUi {
                                 PiriSounds.queueAfter(start,1,0,view.godPresentationStartRemainingNanos());
                             }else pendingGodHitSound=start;
                         }else{
-                            PiriSounds.queue(start,1,0);
-                            pendingBigBgmName=bgm;pendingBigBgmAt=System.nanoTime()+BIG_BGM_START_DELAY_NANOS;
+                            long delay="NO_LCD".equals(view.machineType())?view.visualStopRemainingNanos():0L;
+                            if(delay>0)PiriSounds.queueAfter(start,1,0,delay);
+                            else PiriSounds.queue(start,1,0);
+                            pendingBigBgmName=bgm;pendingBigBgmAt=System.nanoTime()+delay+BIG_BGM_START_DELAY_NANOS;
                         }
                     }else if("REG".equals(type)){
                         godBigAudioPending=false;godBigAudioActive=false;pendingBigBgmAt=-1L;pendingBigBgmName=null;
-                        PiriSounds.startLoop(sound("reg_bgm"));
+                        long delay="NO_LCD".equals(view.machineType())?view.visualStopRemainingNanos():0L;
+                        if(delay>0){pendingBigBgmName=sound("reg_bgm");pendingBigBgmAt=System.nanoTime()+delay;}
+                        else PiriSounds.startLoop(sound("reg_bgm"));
                     }
                 }
             }

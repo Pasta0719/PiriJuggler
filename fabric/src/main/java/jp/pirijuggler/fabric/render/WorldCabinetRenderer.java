@@ -157,7 +157,7 @@ public final class WorldCabinetRenderer {
                         UiConstants.color("JUGGLER_GOD_GOLD_HIGHLIGHT"),0,0,1,1);
             }else{
                 quad(consumers,WHITE,basis,camera,0,0,CabinetPlacement.WIDTH-.015,CabinetPlacement.HEIGHT-.015,.0006,
-                        UiConstants.color("SKILL_STOP".equals(state.machineType())?"SKILL_STOP_CABINET_BG":"CABINET_BG"),0,0,1,1);
+                        UiConstants.color("SKILL_STOP".equals(state.machineType())||"NO_LCD".equals(state.machineType())?"SKILL_STOP_CABINET_BG":"CABINET_BG"),0,0,1,1);
             }
         }
 
@@ -171,6 +171,11 @@ public final class WorldCabinetRenderer {
             int reelBg=hyperDog?hyperReel:isJugglerGod(state.machineType())
                     ?UiConstants.color("JUGGLER_GOD_REEL_BG")
                     :UiConstants.color("REEL_BG");
+            // NO_LCD omen tint with the eye-stop judgement flash on
+            // top, same colours and timing as the seated screen (see
+            // NoLcdOmenTint / NoLcdFlash).
+            if("NO_LCD".equals(state.machineType())&&!godBlackout)
+                reelBg=state.noLcdReelBackground(reel,now,reelBg);
             rect(consumers,WHITE,basis,camera,x,300,270,390,.0015,
                     godBlackout?0xff141414:reelBg,0,0,1,1);
 
@@ -179,12 +184,12 @@ public final class WorldCabinetRenderer {
             double fraction=phase-middle;
             for(int row=-2;row<=2;row++){
                 String symbol=UiConstants.symbol(state.machineType(),reel,middle+row);
-                boolean wide=symbol.equals("seven")||symbol.equals("bar");
+                boolean wide=symbol.equals("seven")||symbol.equals("bar")||("NO_LCD".equals(state.machineType())&&(symbol.equals("red7")||symbol.equals("blue7")||symbol.equals("strong_bar")));
                 boolean godMachine=isJugglerGod(state.machineType());
                 boolean godLarge=symbol.equals("seven")||symbol.equals("grape")||symbol.equals("replay");
                 boolean hyperSpecial=hyperDog&&(symbol.equals("red7")||symbol.equals("rainbow7")||symbol.equals("bar"));
                 double boxW=hyperDog?(hyperSpecial?166:130):godMachine?(symbol.equals("bar")?230:godLarge?230:130):(wide?230:130);
-                double boxH=hyperDog?(hyperSpecial?166:130):godMachine?(symbol.equals("bar")?150:godLarge?150:130):(symbol.equals("bar")?150:130);
+                double boxH=hyperDog?(hyperSpecial?166:130):godMachine?(symbol.equals("bar")?150:godLarge?150:130):(symbol.equals("bar")||symbol.equals("strong_bar")?150:130);
                 double sy=430+(row-fraction)*130-(boxH-130)/2.0;
                 double sw=boxW,sh=boxH;
                 if(godMachine||hyperDog){
@@ -224,7 +229,9 @@ public final class WorldCabinetRenderer {
             }
             rect(consumers,WHITE,basis,camera,356,575,272,132,.0025,0xff0a0c16,0,0,1,1);
         }else{
-            // Existing machine appearances remain unchanged.
+            // PIRI CHANCE lamp, NO_LCD included: it blinks during the
+            // omen-entry reverse spin and otherwise follows the server
+            // lamp state (see RemoteMachineViewState.lampVisible).
             Identifier lamp=state.lampVisible(now)
                     ?JugglerGodAssets.texture(state.machineType(),"lamp/piri_chance_on.png")
                     :JugglerGodAssets.texture(state.machineType(),"lamp/piri_chance_off.png");
@@ -263,7 +270,11 @@ public final class WorldCabinetRenderer {
 
         if("REPLAY_READY".equals(state.gameState()))
             textCentered(consumers,client.textRenderer,basis,camera,1050,816,"REPLAY",2.0f,UiConstants.color("TEXT_MAIN"));
-        if(!"NONE".equals(state.bonusMode()))
+        if("NO_LCD".equals(state.machineType())){
+            symbolTint(consumers,basis,camera,state.machineType(),"blue7",1390,820,150,58,820,878,
+                    state.noLcdBlueStockLamp()?0xffffffff:0xff2e2e2e);
+            // No phase/remaining text on the no-LCD cabinet (see SlotScreen).
+        }else if(!"NONE".equals(state.bonusMode()))
             textCentered(consumers,client.textRenderer,basis,camera,1090,816,
                     "SKILL_STOP".equals(state.machineType())?"残り "+state.skillRemaining()+"G":"COUNT "+state.bonusCount(),2.0f,UiConstants.color("TEXT_MAIN"));
 
