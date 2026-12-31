@@ -65,7 +65,13 @@ public final class RemoteMachineRegistry {
                 case REMOTE_MACHINE_SNAPSHOT -> {
                     boolean fresh=!views.containsKey(machineId);
                     applySnapshot(machineId, body);
-                    views.put(machineId, RemoteMachineViewState.fromSnapshot(machineId, body, time.getAsLong(), wallTimeMs.getAsLong()));
+                    RemoteMachineViewState previous=views.get(machineId);
+                    RemoteMachineViewState view=RemoteMachineViewState.fromSnapshot(machineId, body, time.getAsLong(), wallTimeMs.getAsLong());
+                    // A snapshot can land inside the NO_LCD reverse spin;
+                    // keep its trajectory and chance-lamp blink running
+                    // instead of snapping to the aligned stops.
+                    view.inheritNoLcdReverse(previous, time.getAsLong());
+                    views.put(machineId, view);
                     if(fresh)audioEvents.add(new AudioEvent(machineId,"SYNC",null,0,1,0));
                 }
                 case REMOTE_MACHINE_SPIN -> {
@@ -81,6 +87,7 @@ public final class RemoteMachineRegistry {
                     current.addProperty("animation", body.get("animation").getAsString());
                     current.add("startPhase", phase.deepCopy());
                     if("SKILL_STOP".equals(current.get("machineType").getAsString()))SkillStopPresentation.read(body).write(current);
+                    if("NO_LCD".equals(current.get("machineType").getAsString()))jp.pirijuggler.common.protocol.NoLcdPresentation.read(body).write(current);
                     if(body.has("godFreeze")){
                         requireBoolean(body,"godFreeze");
                         current.addProperty("godFreeze",body.get("godFreeze").getAsBoolean());
@@ -110,6 +117,11 @@ public final class RemoteMachineRegistry {
                     int stop = body.get("stopIndex").getAsInt();
                     if (stop < 0 || stop >= 21) throw new IllegalArgumentException("stopIndex");
                     if (body.get("durationMs").getAsInt() < 0) throw new IllegalArgumentException("durationMs");
+                    if (body.has("noLcdFlash")) {
+                        requireString(body, "noLcdFlash");
+                        if (!jp.pirijuggler.fabric.ui.NoLcdFlash.isFlashName(body.get("noLcdFlash").getAsString()))
+                            throw new IllegalArgumentException("noLcdFlash");
+                    }
                     // Validate the packet completely before treating it as a harmless stale event.
                     if (!current.has("spinId") || !body.get("spinId").getAsString().equals(current.get("spinId").getAsString()))
                         return; // valid but stale stop from an older spin
@@ -261,9 +273,24 @@ public final class RemoteMachineRegistry {
             throw new IllegalArgumentException("facing");
         if (!body.has("machineType")) body.addProperty("machineType", "JUGGLER");
         requireString(body, "machineType");
-        if (!Set.of("JUGGLER","JUGGLER_GOD","JUGGLER_GOD_EXTREME","OKIDOKI","GOD","DISC","SKILL_STOP","PACHINKO","HYPER_DOG").contains(body.get("machineType").getAsString()))
+        if (!Set.of("JUGGLER","JUGGLER_GOD","JUGGLER_GOD_EXTREME","OKIDOKI","GOD","DISC","SKILL_STOP","PACHINKO","HYPER_DOG","NO_LCD").contains(body.get("machineType").getAsString()))
             throw new IllegalArgumentException("machineType");
         if("SKILL_STOP".equals(body.get("machineType").getAsString()))SkillStopPresentation.read(body);
+        if("NO_LCD".equals(body.get("machineType").getAsString())){
+            jp.pirijuggler.common.protocol.NoLcdPresentation.read(body);
+            if(body.has("noLcdReverseStartMs")){
+                requireNumber(body,"noLcdReverseStartMs");
+                if(body.get("noLcdReverseStartMs").getAsLong()<0)
+                    throw new IllegalArgumentException("noLcdReverseStartMs");
+            }
+            if(body.has("noLcdReverseEntry"))requireBoolean(body,"noLcdReverseEntry");
+            if(body.has("noLcdReversePhase")){
+                requireString(body,"noLcdReversePhase");
+                if(!Set.of("OMEN_WEAK","OMEN_STRONG","AT_RED","AT_BLUE")
+                        .contains(body.get("noLcdReversePhase").getAsString()))
+                    throw new IllegalArgumentException("noLcdReversePhase");
+            }
+        }
         requireBoolean(body, "enabled"); requireBoolean(body, "occupied");
         requireString(body, "gameState");
         if(body.has("godFreeze"))requireBoolean(body,"godFreeze");

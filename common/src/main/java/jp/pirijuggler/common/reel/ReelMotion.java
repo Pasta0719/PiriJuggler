@@ -6,7 +6,9 @@ public final class ReelMotion {
         // Client gate opens exactly 200 ms after full speed: NORMAL full speed at .500 s,
         // reverse-premium full forward speed at .800 s, and RESUME_NORMAL starts at full speed.
         // Paper keeps the existing 50 ms reception margin while remaining authoritative.
-        NORMAL(700,650), REVERSE_500MS(1000,950), RESUME_NORMAL(200,150);
+        NORMAL(700,650), REVERSE_500MS(1000,950), RESUME_NORMAL(200,150),
+        // NO_LCD announcement: reverse at 1.5x normal speed, flip to full forward by .700 s.
+        REVERSE_FAST(700,650);
         private final int clientDelayMs,serverThresholdMs;
         Profile(int clientDelayMs,int serverThresholdMs){this.clientDelayMs=clientDelayMs;this.serverThresholdMs=serverThresholdMs;}
         public int clientDelayMs(){return clientDelayMs;}public int serverThresholdMs(){return serverThresholdMs;}
@@ -17,10 +19,13 @@ public final class ReelMotion {
         if(!Double.isFinite(seconds))throw new IllegalArgumentException("Non-finite elapsed time");double e=Math.max(0,seconds);
         return switch(profile){case NORMAL ->e<=.150?0:e<.500?-.5*(NORMAL_SPEED/.350)*(e-.150)*(e-.150):-4.9-NORMAL_SPEED*(e-.500);
             case REVERSE_500MS ->e<.500?12*e:e<.800?6-.5*(NORMAL_SPEED/.300)*(e-.500)*(e-.500):1.8-NORMAL_SPEED*(e-.800);
-            case RESUME_NORMAL ->-NORMAL_SPEED*e;};
+            case RESUME_NORMAL ->-NORMAL_SPEED*e;
+            case REVERSE_FAST ->e<.400?42*e:e<.700?16.8+42*(e-.400)-140*(e-.400)*(e-.400):16.8-42*(e-.700);};
     }
     public static double phase(Profile profile,double start,double elapsedSec){if(!Double.isFinite(start))throw new IllegalArgumentException("Non-finite phase");return wrap(start+delta(profile,elapsedSec));}
     public static int pressedIndex(Profile profile,double start,long startNanos,long receiveNanos,int ping){return (int)Math.floor(phase(profile,start,effectiveMillis(startNanos,receiveNanos,ping)/1000));}
+    /** Nearest symbol position at press time; centres the press window on the visible aim position (NO_LCD eye-stop). */
+    public static int pressedIndexNearest(Profile profile,double start,long startNanos,long receiveNanos,int ping){return Math.floorMod((int)Math.round(phase(profile,start,effectiveMillis(startNanos,receiveNanos,ping)/1000)),21);}
     /** Normal reel travel is index-decreasing, so slip advances only in that direction. */
     public static int slip(int target,int pressed){return Math.floorMod(pressed-target,21);}
     public static int durationMs(int slip){if(slip<0||slip>20)throw new IllegalArgumentException("Invalid slip");return Math.min(1200,80+slip*50);}

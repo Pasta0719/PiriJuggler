@@ -157,7 +157,7 @@ public final class RemoteMachineSync {
                 copyString(source, body, "animation");
                 copyObject(source, body, "startPhase");
                 copyBoolean(source, body, "godFreeze");
-                copySkill(source,body);
+                copySkill(source,body);copyNoLcd(source,body);
                 PiriDatabase.State state = stateSupplier.get();
                 Session current = state == null ? null : state.sessions().stream()
                         .filter(s -> s.machine() == machineId && s.lifecycle() == Session.Lifecycle.ACTIVE)
@@ -178,7 +178,10 @@ public final class RemoteMachineSync {
                         if(freeze){
                             audio(machineId,"STOP_ALL",null,0,1,0,null);
                             audio(machineId,"PLAY","god_freeze",0,1,0,null);
-                        }else audio(machineId,"PLAY","lever",0,1,0,null);
+                        }else if(machine.type()==MachineType.NO_LCD&&source.has("animation")
+                                &&"REVERSE_FAST".equals(source.get("animation").getAsString()))
+                            audio(machineId,"PLAY","hyper_dog_cz_success",0,1,0,null);
+                        else audio(machineId,"PLAY","lever",0,1,0,null);
                     }
                     Session live=currentSession(machineId);
                     if(live!=null){
@@ -195,15 +198,21 @@ public final class RemoteMachineSync {
                 copyString(source, body, "reel");
                 copyInt(source, body, "stopIndex");
                 copyInt(source, body, "durationMs");
+                copyBoolean(source, body, "automatic");
+                copyString(source, body, "noLcdFlash");
                 broadcast(machineId, PacketType.REMOTE_MACHINE_STOP, body);
                 Machine machine=currentMachine(machineId);
                 if(machine!=null&&slotAudioMachine(machine.type())){
                     Session live=currentSession(machineId);JsonObject ps=live==null?null:live.publicState();
                     boolean freeze=ps!=null&&ps.has("godFreeze")&&ps.get("godFreeze").getAsBoolean()
                             &&(machine.type()==MachineType.JUGGLER_GOD||machine.type()==MachineType.JUGGLER_GOD_EXTREME);
+                    boolean automatic=source.has("automatic")&&source.get("automatic").getAsBoolean();
                     if(freeze){
                         int ordinal=Math.max(1,Math.min(3,Integer.bitCount(ps.get("stoppedMask").getAsInt())));
                         audio(machineId,"PLAY","god_stop_"+ordinal,0,1,0,null);
+                    }else if(automatic){
+                        if("LEFT".equals(source.has("reel")?source.get("reel").getAsString():""))
+                            audio(machineId,"PLAY","notice",0,1,0,null);
                     }else audio(machineId,"PLAY","stop",0,1,0,null);
                 }
             }
@@ -401,7 +410,7 @@ public final class RemoteMachineSync {
             body.addProperty("pay", publicState.get("pay").getAsLong());
             body.addProperty("bonusCount", publicState.get("bonusCount").getAsLong());
             body.addProperty("bonusMode", publicBonusMode(gameState));
-            copySkill(publicState,body);
+            copySkill(publicState,body);copyNoLcd(publicState,body);
             body.addProperty("godFreeze", publicState.has("godFreeze")&&publicState.get("godFreeze").getAsBoolean());
             body.addProperty("godPresentationStartMs", publicState.has("godPresentationStartMs")
                     ?publicState.get("godPresentationStartMs").getAsLong():0L);
@@ -449,7 +458,7 @@ public final class RemoteMachineSync {
     }
 
     private static boolean slotAudioMachine(MachineType type){
-        return type==MachineType.JUGGLER||type==MachineType.JUGGLER_GOD||type==MachineType.JUGGLER_GOD_EXTREME||type==MachineType.SKILL_STOP||type==MachineType.HYPER_DOG;
+        return type==MachineType.JUGGLER||type==MachineType.JUGGLER_GOD||type==MachineType.JUGGLER_GOD_EXTREME||type==MachineType.SKILL_STOP||type==MachineType.HYPER_DOG||type==MachineType.NO_LCD;
     }
 
     private void audio(int machineId,String op,String sound,long delayMs,int count,long spacingMs,JsonObject extra){
@@ -475,6 +484,35 @@ public final class RemoteMachineSync {
         private static void copySkill(JsonObject source,JsonObject target){
         if(source.has("skillRemaining")){
             jp.pirijuggler.common.protocol.SkillStopPresentation.read(source).write(target);
+        }
+    }
+
+    private static void copyNoLcd(JsonObject source,JsonObject target){
+        if(source.has("noLcdPhase")){
+            var presentation=new jp.pirijuggler.common.protocol.NoLcdPresentation(
+                    source.get("noLcdPhase").getAsString(),
+                    source.get("noLcdRemaining").getAsInt(),
+                    source.get("noLcdBlueStockLamp").getAsBoolean());
+            target.addProperty("noLcdPhase",presentation.phase());
+            target.addProperty("noLcdRemaining",presentation.remaining());
+            target.addProperty("noLcdBlueStockLamp",presentation.blueStockLamp());
+            // Reverse-spin presentation timing, so a snapshot taken inside
+            // the 700 ms window reconstructs the animation instead of
+            // snapping spectators to the aligned stops.
+            if(source.has("noLcdReverseStartMs"))
+                target.addProperty("noLcdReverseStartMs",source.get("noLcdReverseStartMs").getAsLong());
+            if(source.has("noLcdReverseEntry"))
+                target.addProperty("noLcdReverseEntry",source.get("noLcdReverseEntry").getAsBoolean());
+            if(source.has("noLcdReversePhase"))
+                target.addProperty("noLcdReversePhase",source.get("noLcdReversePhase").getAsString());
+            if(source.has("noLcdReverseDisplayedPhase"))
+                target.addProperty("noLcdReverseDisplayedPhase",source.get("noLcdReverseDisplayedPhase").getAsString());
+            if(source.has("noLcdReverseDisplayedRemaining"))
+                target.addProperty("noLcdReverseDisplayedRemaining",source.get("noLcdReverseDisplayedRemaining").getAsInt());
+            if(source.has("noLcdReverseDisplayedBlueStockLamp"))
+                target.addProperty("noLcdReverseDisplayedBlueStockLamp",source.get("noLcdReverseDisplayedBlueStockLamp").getAsBoolean());
+            if(source.has("noLcdReverseDisplayedLampOn"))
+                target.addProperty("noLcdReverseDisplayedLampOn",source.get("noLcdReverseDisplayedLampOn").getAsBoolean());
         }
     }
 

@@ -27,14 +27,53 @@ public final class PiriSounds {
                 "juggler_god_god_stop_3",
                 "juggler_god_god_bonus_start",
                 "juggler_god_god_bonus_end",
-                "juggler_god_god_big_bgm"
+                "juggler_god_god_big_bgm",
+                "hyper_dog_cz_success"
         ));
         NAMES=List.copyOf(names);
     }
     private static final Map<String,SoundEvent> EVENTS=new HashMap<>();
     private static final PriorityQueue<Pending> QUEUE=new PriorityQueue<>(Comparator.comparingLong(Pending::at));
     private static SoundInstance loop;private static String loopName;private static final List<SoundInstance> ONE_SHOTS=new ArrayList<>();private static final Map<Integer,PositionalLoopSound> REMOTE_LOOPS=new HashMap<>();private static final Map<Integer,List<SoundInstance>> REMOTE_ONE_SHOTS=new HashMap<>();
-    private record Pending(String name,long at){}
+    private record Pending(String name,long at,long fadeStartAt,long fadeDurationNanos){}
+    /**
+     * One-shot whose volume ramps down after it starts. It must be a
+     * TickableSoundInstance (via MovingSoundInstance): SoundSystem only
+     * re-applies volume/pitch/position to the channel for ticking sounds,
+     * so rewriting the volume field of a plain AbstractSoundInstance
+     * after play() never reaches the speakers and the fade silently does
+     * nothing until the sound is stopped abruptly.
+     */
+    static final class DuckableOneShot extends MovingSoundInstance {
+        private final float baseVolume;
+        private final long fadeStartAt,fadeDurationNanos;
+        DuckableOneShot(SoundEvent event,long fadeStartAt,long fadeDurationNanos){
+            this(event,1.0f,true,0,0,0,fadeStartAt,fadeDurationNanos);
+        }
+        DuckableOneShot(SoundEvent event,float baseVolume,boolean relative,double x,double y,double z,
+                        long fadeStartAt,long fadeDurationNanos){
+            super(event,SoundCategory.MASTER,SoundInstance.createRandom());
+            repeat=false;repeatDelay=0;this.relative=relative;
+            attenuationType=SoundInstance.AttenuationType.NONE;
+            this.baseVolume=Math.max(0f,baseVolume);volume=this.baseVolume;pitch=1.0f;
+            this.x=x;this.y=y;this.z=z;
+            this.fadeStartAt=fadeStartAt;this.fadeDurationNanos=fadeDurationNanos;
+        }
+        @Override public void tick(){tickAt(System.nanoTime());}
+        void tickAt(long now){
+            long elapsed=now-fadeStartAt;
+            volume=baseVolume*fadeVolume(elapsed,fadeDurationNanos);
+            if(elapsed>=fadeDurationNanos)setDone();
+        }
+    }
+    /** Fade curve: full volume before the fade, silence at/after its end. */
+    static float fadeVolume(long elapsedNanos,long durationNanos){
+        if(durationNanos<=0)return elapsedNanos>=0?0f:1f;
+        if(elapsedNanos<=0)return 1f;
+        if(elapsedNanos>=durationNanos)return 0f;
+        double t=elapsedNanos/(double)durationNanos;
+        return (float)((1.0-t)*(1.0-t));
+    }
     private static final class PositionalLoopSound extends MovingSoundInstance {
         private PositionalLoopSound(SoundEvent event,double x,double y,double z,float volume){super(event,SoundCategory.MASTER,SoundInstance.createRandom());repeat=true;repeatDelay=0;relative=false;attenuationType=SoundInstance.AttenuationType.NONE;this.volume=volume;pitch=1.0f;this.x=x;this.y=y;this.z=z;}
         private void volume(float value){this.volume=Math.max(0f,value);}
@@ -48,8 +87,24 @@ public final class PiriSounds {
     }
     public static void register(){for(String name:NAMES){var id=Identifier.of("piri",name);EVENTS.put(name,Registry.register(Registries.SOUND_EVENT,id,SoundEvent.of(id)));}}
     public static void queue(String name,int count,long spacingNanos){queueAfter(name,count,spacingNanos,0);}
-    public static void queueAfter(String name,int count,long spacingNanos,long delayNanos){if(!EVENTS.containsKey(name))throw new IllegalArgumentException(name);long now=System.nanoTime()+Math.max(0L,delayNanos);for(int i=0;i<count;i++)QUEUE.add(new Pending(name,now+spacingNanos*i));}
-    public static void tick(){long now=System.nanoTime();while(!QUEUE.isEmpty()&&QUEUE.peek().at<=now)play(QUEUE.remove().name);}
+    public static void queueAfter(String name,int count,long spacingNanos,long delayNanos){if(!EVENTS.containsKey(name))throw new IllegalArgumentException(name);long now=System.nanoTime()+Math.max(0L,delayNanos);for(int i=0;i<count;i++)QUEUE.add(new Pending(name,now+spacingNanos*i,0,0));}
+    /**
+     * Queue one play whose volume fades to silence starting
+     * fadeStartDelayNanos after the queue call, over fadeDurationNanos,
+     * and is then stopped. Used so a long announcement jingle does not
+     * bury the notice that follows it; other callers are unaffected.
+     */
+    public static void queueWithFadeOut(String name,long fadeStartDelayNanos,long fadeDurationNanos){
+        if(!EVENTS.containsKey(name))throw new IllegalArgumentException(name);
+        long now=System.nanoTime();
+        QUEUE.add(new Pending(name,now,now+Math.max(0L,fadeStartDelayNanos),Math.max(0L,fadeDurationNanos)));
+    }
+    public static void tick(){
+        long now=System.nanoTime();
+        while(!QUEUE.isEmpty()&&QUEUE.peek().at<=now){Pending pending=QUEUE.remove();play(pending);}
+        // Fades advance inside DuckableOneShot.tick(), driven by
+        // SoundSystem, which is what pushes the new volume to the channel.
+    }
     public static boolean available(String name){return NAMES.contains(name)&&MinecraftClient.getInstance().getResourceManager().getResource(Identifier.of("piri","sounds/"+name+".ogg")).isPresent();}
 
     /**
@@ -72,7 +127,7 @@ public final class PiriSounds {
             case "tenpai" -> "block.note_block.pling";
             case "payout" -> "entity.experience_orb.pickup";
             case "notice" -> "block.note_block.chime";
-            case "notice_strong" -> "entity.player.levelup";
+            case "notice_strong","hyper_dog_cz_success" -> "entity.player.levelup";
             case "error" -> "block.note_block.bass";
             case "bonus_start","god_bonus_start" -> "entity.player.levelup";
             case "bonus_end","god_bonus_end" -> "block.note_block.bass";
@@ -101,9 +156,16 @@ public final class PiriSounds {
         }
         return base;
     }
-    public static void play(String name){
-        SoundEvent event=playableEvent(name);
+    public static void play(String name){play(new Pending(name,0,0,0));}
+    private static void play(Pending pending){
+        SoundEvent event=playableEvent(pending.name());
         if(event==null)return;
+        if(pending.fadeDurationNanos()>0){
+            DuckableOneShot sound=new DuckableOneShot(event,pending.fadeStartAt(),pending.fadeDurationNanos());
+            ONE_SHOTS.add(sound);
+            MinecraftClient.getInstance().getSoundManager().play(sound);
+            return;
+        }
         SoundInstance sound=PositionedSoundInstance.master(event,1);
         ONE_SHOTS.add(sound);
         MinecraftClient.getInstance().getSoundManager().play(sound);
@@ -120,6 +182,22 @@ public final class PiriSounds {
         SoundEvent event=playableEvent(name);
         if(event==null)return;
         SoundInstance sound=new PositionalOneShotSound(event,x,y,z,volume);
+        REMOTE_ONE_SHOTS.computeIfAbsent(machineId,ignored->new ArrayList<>()).add(sound);
+        MinecraftClient.getInstance().getSoundManager().play(sound);
+    }
+    /**
+     * Positional remote one-shot with the same fade-out the seated player
+     * hears, so spectators do not get the announcement jingle cut off
+     * abruptly (or left ringing over the notice) at the stop.
+     */
+    public static void playRemoteAtWithFadeOut(int machineId,String name,double x,double y,double z,float volume,
+                                               long fadeStartDelayNanos,long fadeDurationNanos){
+        if(!remotePublicSoundAllowed(name)||volume<=0f)return;
+        SoundEvent event=playableEvent(name);
+        if(event==null)return;
+        long now=System.nanoTime();
+        SoundInstance sound=new DuckableOneShot(event,volume,false,x,y,z,
+                now+Math.max(0L,fadeStartDelayNanos),Math.max(0L,fadeDurationNanos));
         REMOTE_ONE_SHOTS.computeIfAbsent(machineId,ignored->new ArrayList<>()).add(sound);
         MinecraftClient.getInstance().getSoundManager().play(sound);
     }

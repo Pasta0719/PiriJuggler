@@ -107,12 +107,14 @@ public final class MachineDataSimulationService {
         var dbFile=plugin.getDataFolder().toPath().resolve("piri.db");
         var random=new SplittableRandom(new SecureRandom().nextLong());
         running=true;
-        sender.sendMessage(Component.text("SIMULATION_STARTED machine="+machineId+" setting="+setting+" targetSpins="+games+(machine.type()==jp.pirijuggler.paper.machine.MachineType.SKILL_STOP?" skill="+skillPercent+"%":"")));
+        sender.sendMessage(Component.text("SIMULATION_STARTED machine="+machineId+" setting="+setting+" targetSpins="+games+((machine.type()==jp.pirijuggler.paper.machine.MachineType.SKILL_STOP||machine.type()==jp.pirijuggler.paper.machine.MachineType.NO_LCD)?" skill="+skillPercent+"%":"")));
         plugin.executors().simulator(
                 ()->(machine.type()==jp.pirijuggler.paper.machine.MachineType.JUGGLER_GOD||machine.type()==jp.pirijuggler.paper.machine.MachineType.JUGGLER_GOD_EXTREME)
                         ?JugglerGodMachineDataSimulator.run(dbFile,weights,config,machineId,setting,games,period,random,System.currentTimeMillis())
                         :machine.type()==jp.pirijuggler.paper.machine.MachineType.SKILL_STOP
                         ?SkillStopMachineDataSimulator.run(dbFile,skillWeights,machineId,setting,games,period,random,System.currentTimeMillis(),skillPercent)
+                        :machine.type()==jp.pirijuggler.paper.machine.MachineType.NO_LCD
+                        ?NoLcdMachineDataSimulator.run(dbFile,machineId,setting,games,period,random,System.currentTimeMillis(),skillPercent)
                         :MachineDataSimulator.run(dbFile,weights,machineId,setting,games,period,random,System.currentTimeMillis()),
                 (result,error)->{
                     running=false;
@@ -158,6 +160,8 @@ public final class MachineDataSimulationService {
                         ?JugglerGodMachineDataSimulator.run(dbFile,weights,config,machine.id(),machine.setting(),games,period,random,now+(long)i*games)
                         :machine.type()==jp.pirijuggler.paper.machine.MachineType.SKILL_STOP
                         ?SkillStopMachineDataSimulator.run(dbFile,skillWeights,machine.id(),machine.setting(),games,period,random,now+(long)i*games,skillPercent)
+                        :machine.type()==jp.pirijuggler.paper.machine.MachineType.NO_LCD
+                        ?NoLcdMachineDataSimulator.run(dbFile,machine.id(),machine.setting(),games,period,random,now+(long)i*games,skillPercent)
                         :MachineDataSimulator.run(dbFile,weights,machine.id(),machine.setting(),games,period,random,now+(long)i*games));
             }
             return results;
@@ -205,7 +209,7 @@ public final class MachineDataSimulationService {
 
     private static boolean supported(Machine machine){
         return switch(machine.type()){
-            case JUGGLER,JUGGLER_GOD,JUGGLER_GOD_EXTREME,SKILL_STOP -> true;
+            case JUGGLER,JUGGLER_GOD,JUGGLER_GOD_EXTREME,SKILL_STOP,NO_LCD -> true;
             case GOD,OKIDOKI,DISC,PACHINKO,HYPER_DOG -> false;
         };
     }

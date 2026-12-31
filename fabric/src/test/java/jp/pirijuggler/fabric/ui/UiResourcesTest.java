@@ -13,6 +13,48 @@ class UiResourcesTest {
         assertEquals(new SlotLayout.Rect(670,300,900,390),SlotLayout.REELS);assertEquals(new SlotLayout.Rect(350,390,300,170),SlotLayout.LAMP);
         for(var c:SlotLayout.CONTROLS){assertTrue(c.rect().contains(c.rect().x(),c.rect().y()));assertFalse(c.rect().contains(c.rect().x()+c.rect().w(),c.rect().y()));}
     }
+    @Test void scissorClipIsGuiCoordinatesTransformedExactlyOnce(){
+        // DrawContext.enableScissor (MC 1.21) takes GUI-scaled screen
+        // coordinates and does not re-apply the current matrix; the
+        // viewport transform maps logical reel rects to those same GUI
+        // coordinates. The clip must therefore be the viewport-mapped
+        // rect at every window size, including letterboxed ones, for
+        // SlotScreen and HyperDogCabinetScreen alike.
+        for(double[] size:new double[][]{{1920,1080},{960,540},{2560,1080},{1920,800},{800,600}}){
+            var vp=SlotLayout.Viewport.fit(size[0],size[1]);
+            for(int reel=0;reel<3;reel++){
+                var logical=new SlotLayout.Rect(670+315*reel,300,270,390);
+                var clip=vp.clip(logical);
+                assertEquals((int)Math.floor(vp.x()+logical.x()*vp.scale()),clip.x());
+                assertEquals((int)Math.floor(vp.y()+logical.y()*vp.scale()),clip.y());
+                assertTrue(Math.abs(clip.w()-270*vp.scale())<=1.5,"clip width "+clip+" scale "+vp.scale());
+                assertTrue(Math.abs(clip.h()-390*vp.scale())<=1.5,"clip height "+clip+" scale "+vp.scale());
+                // The drawn reel centre (logical centre through the same
+                // viewport transform) lies inside the clip.
+                double cx=vp.x()+(logical.x()+135)*vp.scale(),cy=vp.y()+(logical.y()+195)*vp.scale();
+                assertTrue(cx>=clip.x()&&cx<clip.x()+clip.w()&&cy>=clip.y()&&cy<clip.y()+clip.h());
+            }
+        }
+    }
+    @Test void scissorClipMatchesFramebufferReelRectAtEveryGuiScale(){
+        // Same 1920x1080 framebuffer at GUI scales 1..4: the scaled
+        // window shrinks, enableScissor multiplies the clip back by the
+        // scale factor, and the result must be the reel rect in
+        // framebuffer pixels every time. A double transform (logical
+        // coordinates, or viewport transform applied twice) breaks this
+        // at every scale except one.
+        for(int guiScale:new int[]{1,2,3,4}){
+            var vp=SlotLayout.Viewport.fit(1920.0/guiScale,1080.0/guiScale);
+            for(int reel=0;reel<3;reel++){
+                var clip=vp.clip(new SlotLayout.Rect(670+315*reel,300,270,390));
+                assertEquals(670+315*reel,clip.x()*guiScale,guiScale,
+                        "guiScale="+guiScale+" reel="+reel+" left");
+                assertEquals(300,clip.y()*guiScale,guiScale,"guiScale="+guiScale+" top");
+                assertEquals(270,clip.w()*guiScale,guiScale+1,"guiScale="+guiScale+" width");
+                assertEquals(390,clip.h()*guiScale,guiScale+1,"guiScale="+guiScale+" height");
+            }
+        }
+    }
     @Test void clientReelsAndColorsMatchSpecAndAllSoundIdsAcceptOptionalFiles() throws Exception {
         var lock=JsonParser.parseString(Files.readString(ROOT.resolve("docs/spec-lock.json"))).getAsJsonObject();
         var themeOverrides=Map.of(
@@ -43,7 +85,8 @@ class UiResourcesTest {
                 "juggler_god_god_stop_3",
                 "juggler_god_god_bonus_start",
                 "juggler_god_god_bonus_end",
-                "juggler_god_god_big_bgm"
+                "juggler_god_god_big_bgm",
+                "hyper_dog_cz_success"
         ));
         assertEquals(ids,registry.keySet());
         for(String id:ids){

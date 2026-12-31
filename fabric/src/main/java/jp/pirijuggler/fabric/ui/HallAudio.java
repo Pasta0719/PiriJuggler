@@ -103,7 +103,13 @@ public final class HallAudio {
         String sound=resolve(machine,logical);
         float base=("notice".equals(logical)||"notice_strong".equals(logical)||"tenpai".equals(logical))?NOTICE_VOLUME:NORMAL_VOLUME;
         float volume=attenuatedVolume(machine,base,SE_RADIUS);
-        PiriSounds.playRemoteAt(machineId,sound,machine.x()+.5,machine.y()+1.5,machine.z()+.5,volume);
+        // NO_LCD reverse announcement: fade the jingle out over
+        // 550-700 ms exactly like the seated player, so the notice at
+        // the simultaneous stop lands on silence for spectators too.
+        if("NO_LCD".equals(machine.machineType())&&"hyper_dog_cz_success".equals(sound))
+            PiriSounds.playRemoteAtWithFadeOut(machineId,sound,machine.x()+.5,machine.y()+1.5,machine.z()+.5,volume,
+                    550_000_000L,150_000_000L);
+        else PiriSounds.playRemoteAt(machineId,sound,machine.x()+.5,machine.y()+1.5,machine.z()+.5,volume);
     }
 
     private static void startLoop(int machineId,RemoteMachineViewState machine,String logical){

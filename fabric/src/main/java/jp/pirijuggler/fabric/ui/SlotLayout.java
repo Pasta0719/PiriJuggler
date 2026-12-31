@@ -9,6 +9,13 @@ public final class SlotLayout {
     public record Viewport(double scale,double x,double y) {
         public static Viewport fit(double width,double height){double s=Math.min(width/1920,height/1080);return new Viewport(s,(width-1920*s)/2,(height-1080*s)/2);}
         public double logicalX(double px){return (px-x)/scale;} public double logicalY(double py){return (py-y)/scale;}
+        // GUI-scaled screen coordinates for DrawContext.enableScissor.
+        // MC 1.21 enableScissor does NOT re-apply the current matrix; it
+        // only multiplies by the window scale factor. The viewport
+        // translate+scale maps logical coordinates to these same GUI
+        // coordinates, so the clip must be transformed exactly once,
+        // here. Passing logical coordinates instead clips the reels
+        // away whenever the viewport scale is not 1.
         public Rect clip(Rect r){int left=(int)Math.floor(x+r.x*scale),top=(int)Math.floor(y+r.y*scale);return new Rect(left,top,(int)Math.ceil(x+(r.x+r.w)*scale)-left,(int)Math.ceil(y+(r.y+r.h)*scale)-top);}
     }
     public static final Rect DATA=new Rect(20,12,1880,270);

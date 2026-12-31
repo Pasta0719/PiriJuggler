@@ -185,6 +185,7 @@ public final class EconomyStore {
             }
             Session session=optionalSession(player);
             if(session!=null&&session.lifecycle()==Session.Lifecycle.ACTIVE)throw new DomainException("INVALID_STATE");
+            if(session!=null&&holdsNoLcdEntitlement(session))throw new DomainException("RECOVERY_REQUIRED");
             if(session!=null&&session.lifecycle()==Session.Lifecycle.SUSPENDED_GRACE){
                 if(!session.ready())recovery.settle(session,now);
                 db.sql("UPDATE player_sessions SET lifecycle='SUSPENDED_SAFE',lock_expires_at=NULL,last_activity=? WHERE player_uuid=?",now,player.toString());
@@ -356,6 +357,7 @@ public final class EconomyStore {
             Session session=optionalSession(player);
             if(session==null)return 0L;
             if(session.lifecycle()==Session.Lifecycle.ACTIVE)throw new DomainException("INVALID_STATE");
+            if(holdsNoLcdEntitlement(session))throw new DomainException("RECOVERY_REQUIRED");
             if(session.lifecycle()==Session.Lifecycle.SUSPENDED_GRACE){
                 if(!session.ready())recovery.settle(session,now);
                 session=optionalSession(player);
@@ -368,6 +370,19 @@ public final class EconomyStore {
     }
 
     public long pendingMedals(UUID player) throws Exception { return pending(player); }
+
+    /**
+     * A NO_LCD omen/AT in progress is a financial right even between spins
+     * (SEATED_READY), and so is a rare-triggered omen entry held for the
+     * next game while the public phase is still NORMAL.
+     */
+    private static boolean holdsNoLcdEntitlement(Session session) {
+        var state = session.machineState();
+        if (state == null) return false;
+        if (state.has("noLcdPendingOmen")) return true;
+        return state.has("noLcdPhase")
+                && !"NORMAL".equals(state.get("noLcdPhase").getAsString());
+    }
 
     public boolean validActiveBundle(UUID id, int amount) throws Exception { ensureUnlimitedTable(); try { requireUsableBundle(id, amount); return true; } catch (DomainException invalid) { return false; } }
     private void requireNoEconomyReview(UUID player) throws Exception { if (playerEconomyBlocked(player)) throw new DomainException("VAULT_ERROR"); }

@@ -272,6 +272,32 @@ class PiriDatabaseTest {
         assertEquals(0,((Number)scalar("SELECT count(*) FROM metadata WHERE key='"+key+"'")).longValue());
     }
 
+    @Test void typeChangeClearsForeignMachineStateButKeepsWallet() throws Exception {
+        int id=db.create(location(30),MachineType.HYPER_DOG,NOW);
+        db.seat(player,id,NOW+1);
+        db.sql("UPDATE player_sessions SET lifecycle='SUSPENDED_SAFE',credit=50,held_medals=45,"
+                +"machine_state_json='{\"hyperDog\":{\"x\":1},\"reel\":{}}' WHERE player_uuid=?",player.toString());
+        db.setMachineType(id,MachineType.NO_LCD,NOW+2);
+        var row=db.rows("SELECT credit,held_medals,machine_state_json,game_state FROM player_sessions WHERE player_uuid=?",player.toString()).getFirst();
+        assertEquals(50,((Number)row.get("credit")).intValue());
+        assertEquals(45,((Number)row.get("held_medals")).intValue());
+        assertNull(row.get("machine_state_json"));
+        assertEquals("SEATED_READY",row.get("game_state"));
+        Session seated=db.seat(player,id,NOW+3);
+        assertNull(seated.machineState());
+    }
+
+    @Test void seatDropsForeignStateLeftByOlderBuild() throws Exception {
+        int id=db.create(location(31),MachineType.NO_LCD,NOW);
+        db.seat(player,id,NOW+1);
+        db.sql("UPDATE player_sessions SET lifecycle='SUSPENDED_SAFE',"
+                +"machine_state_json='{\"hyperDog\":{\"x\":1},\"noLcdPhase\":\"NORMAL\"}' WHERE player_uuid=?",player.toString());
+        Session seated=db.seat(player,id,NOW+2);
+        assertNotNull(seated.machineState());
+        assertFalse(seated.machineState().has("hyperDog"));
+        assertEquals("NORMAL",seated.machineState().get("noLcdPhase").getAsString());
+    }
+
     @Test void realSeatClearsSyntheticSimulationCursor() throws Exception {
         int id=create(21);String key="SIM_CURSOR:"+db.state().period()+":"+id;
         db.sql("INSERT INTO metadata(key,value) VALUES(?,?)",key,"stale");

@@ -140,11 +140,53 @@ public final class PiriDatabase implements AutoCloseable {
     public void setMachineType(int id, MachineType type, long now) throws Exception {
         Objects.requireNonNull(type);
         transaction(() -> {
-            requireMachine(id); requireFree(id);
+            Machine machine = requireMachine(id); requireFree(id);
+            if (machine.type() != type) requireNoEntitlement(id, machine.type());
             sql("UPDATE machines SET machine_type=?,updated_at=? WHERE machine_id=?", type.name(), now, id);
             sql("DELETE FROM metadata WHERE key=?", "SIM_CURSOR:"+period+":"+id);
+            if (machine.type() != type) {
+                // machine_state_json is machine-family-local state (e.g. the
+                // HYPER_DOG "hyperDog" snapshot). Carrying it across a type
+                // change makes the next family's transitions look like a
+                // HYPER_DOG transition to the persistence guard and every
+                // save is rejected (HYPER_DOG_STATE_MISMATCH). Reset the
+                // suspended session's machine-local fields; credit and held
+                // medals are the player's wallet and stay untouched.
+                // requireFree above guarantees no ACTIVE/GRACE session, so
+                // no protected entitlement (omen, AT, comeback) is dropped.
+                sql("UPDATE player_sessions SET machine_state_json=NULL,game_state='SEATED_READY',"
+                        + "current_bet=0,bonus_type=NULL,bonus_payout_count=0,lamp_on=0,"
+                        + "notice_state='NONE',spin_id=NULL,internal_role=NULL,premium_type=NULL,"
+                        + "motion_profile=NULL,stopped_mask=0 WHERE machine_id=?", id);
+            }
             return null;
         });
+    }
+
+    /**
+     * Keep only the state keys belonging to the machine family being seated.
+     * Sessions seated before a type change (or by an older build) can still
+     * carry another family's keys; inheriting them verbatim re-creates the
+     * HYPER_DOG_STATE_MISMATCH persistence failure on the first save.
+     */
+    static String inheritedState(MachineType type, String text) {
+        if (text == null || text.isBlank()) return null;
+        JsonObject state;
+        try { state = com.google.gson.JsonParser.parseString(text).getAsJsonObject(); }
+        catch (RuntimeException invalid) { return null; }
+        JsonObject kept = new JsonObject();
+        for (var entry : state.entrySet()) {
+            String key = entry.getKey();
+            boolean own = switch (type) {
+                case NO_LCD -> key.startsWith("noLcd");
+                case SKILL_STOP -> key.startsWith("skill");
+                case HYPER_DOG -> key.equals("hyperDog") || key.equals("reel");
+                default -> false;
+            };
+            if (own) kept.add(key, entry.getValue());
+        }
+        if (type == MachineType.HYPER_DOG && !kept.has("hyperDog")) return null;
+        return kept.size() == 0 ? null : kept.toString();
     }
     public void redefine(int id, Machine.Location location, long now) throws Exception {
         transaction(() -> {
@@ -157,7 +199,8 @@ public final class PiriDatabase implements AutoCloseable {
     }
     public void remove(int id, long now) throws Exception {
         transaction(() -> {
-            requireMachine(id); requireFree(id);
+            Machine machine = requireMachine(id); requireFree(id);
+            requireNoEntitlement(id, machine.type());
             sql("UPDATE machines SET deleted=1,enabled=0,updated_at=? WHERE machine_id=?", now, id);
             sql("DELETE FROM metadata WHERE key=?", "SIM_CURSOR:"+period+":"+id);
             return null;
@@ -191,8 +234,8 @@ public final class PiriDatabase implements AutoCloseable {
             String machineState=switch(machine.type()){
                 case GOD -> GodMachineRuntime.fromJson(machine.runtimeJson()).gameplay().toJsonString();
                 case JUGGLER_GOD, JUGGLER_GOD_EXTREME -> JugglerGodSettingHint.preserve(machine.runtimeJson(),JugglerGodRuntime.fromJson(machine.runtimeJson()).toJson());
-                case SKILL_STOP -> existing!=null&&existing.machine()==id?existing.text("machine_state_json"):null;
-                case HYPER_DOG -> existing!=null&&existing.machine()==id?existing.text("machine_state_json"):null;
+                case SKILL_STOP, NO_LCD, HYPER_DOG -> existing!=null&&existing.machine()==id
+                        ?inheritedState(machine.type(),existing.text("machine_state_json")):null;
                 case PACHINKO -> existing!=null&&existing.machine()==id
                         ? PachinkoRuntime.fromJson(existing.text("machine_state_json")).toJsonString()
                         : PachinkoRuntime.fromJson(machine.runtimeJson()).toJsonString();
@@ -245,7 +288,8 @@ public final class PiriDatabase implements AutoCloseable {
             // Explicit CLOSE must not release the machine or delete the player
             // snapshot while that reward is pending. Legacy types are unchanged.
             boolean protectedComeback=session.ready() &&
-                    requireMachine(machine).type()==MachineType.HYPER_DOG &&
+                    (requireMachine(machine).type()==MachineType.HYPER_DOG
+                            ||requireMachine(machine).type()==MachineType.NO_LCD) &&
                     preserveSkill(session);
             if (session.ready() && !protectedComeback &&
                     session.number("credit") == 0 && session.number("held_medals") == 0 && !cashout) {
@@ -282,7 +326,8 @@ public final class PiriDatabase implements AutoCloseable {
                 if(session.machine()!=machineId||!session.ownsLock())continue;
                 // An unfinished HYPER_DOG game or comeback is a financial right.
                 // No administrative simulator path may silently release its lock.
-                if(requireMachine(machineId).type()==MachineType.HYPER_DOG && preserveSkill(session))
+                MachineType machineType=requireMachine(machineId).type();
+                if((machineType==MachineType.HYPER_DOG||machineType==MachineType.NO_LCD) && preserveSkill(session))
                     throw new jp.pirijuggler.paper.machine.DomainException("RECOVERY_REQUIRED");
                 if(!session.ready())recovery.settleRemoteLogin(session,now);
                 sql("UPDATE player_sessions SET lifecycle='SUSPENDED_SAFE',lock_expires_at=NULL,last_activity=? WHERE session_id=?",
@@ -343,6 +388,25 @@ public final class PiriDatabase implements AutoCloseable {
     private void rejectDuplicate(Machine.Location location, int own) throws SQLException {
         if (!rows("SELECT machine_id FROM machines WHERE world_uuid=? AND x=? AND y=? AND z=? AND deleted=0 AND machine_id<>?",
                 location.world().toString(), location.x(), location.y(), location.z(), own).isEmpty()) throw new DomainException("LOCATION_ALREADY_REGISTERED");
+    }
+    /**
+     * A suspended session can still hold a machine-family entitlement
+     * (NO_LCD omen/AT, HYPER_DOG comeback) between spins. Type change and
+     * removal must not silently drop it; foreign stale keys left by an
+     * older build do not count.
+     */
+    private void requireNoEntitlement(int id, MachineType type) throws SQLException {
+        for (Session session : sessions()) {
+            if (session.machine() != id) continue;
+            // preserveSkill distinguishes a real entitlement (omen/AT,
+            // comeback) from an idle snapshot that merely carries the key.
+            boolean held = false;
+            if (type == MachineType.NO_LCD || type == MachineType.HYPER_DOG) {
+                try { held = preserveSkill(session); }
+                catch (RuntimeException corrupt) { held = false; }
+            }
+            if (held) throw new DomainException("MACHINE_OCCUPIED");
+        }
     }
     private void requireFree(int id) throws SQLException {
         if (!rows("SELECT session_id FROM player_sessions WHERE machine_id=? AND lifecycle IN ('ACTIVE','SUSPENDED_GRACE')", id).isEmpty()) throw new DomainException("MACHINE_OCCUPIED");
@@ -460,6 +524,19 @@ public final class PiriDatabase implements AutoCloseable {
     private boolean preserveSkill(Session session) throws SQLException {
         MachineType type=requireMachine(session.machine()).type();
         if(type==MachineType.SKILL_STOP)return !session.ready();
+        if(type==MachineType.NO_LCD){
+            if(!session.ready())return true;
+            // READY does not imply the omen / AT entitlement expired. A
+            // rare-triggered omen entry held for the next game is also an
+            // entitlement even though the public phase is still NORMAL, so
+            // leaving, expiry, restart recovery and machine-type change all
+            // preserve it instead of silently dropping it.
+            JsonObject machineState=session.machineState();
+            if(machineState==null)return false;
+            if(machineState.has("noLcdPendingOmen"))return true;
+            return machineState.has("noLcdPhase")
+                    &&!"NORMAL".equals(machineState.get("noLcdPhase").getAsString());
+        }
         if(type!=MachineType.HYPER_DOG)return false;
         if(!session.ready())return true;
         // READY does not imply that the 32 paid-game comeback privilege expired.

@@ -96,6 +96,7 @@ public final class MachineService implements Listener, CommandExecutor {
                 .register(MachineType.JUGGLER_GOD_EXTREME,new JugglerGodGameEngine(jugglerGodExtremeGame,random,weights,config,"juggler_god_extreme"))
                 .register(MachineType.GOD,new jp.pirijuggler.paper.game.god.GodGameEngine(random))
                 .register(MachineType.SKILL_STOP,new SkillStopGame(random,new PaperMainThread(plugin),config))
+                .register(MachineType.NO_LCD,new jp.pirijuggler.paper.game.NoLcdGame(random,new PaperMainThread(plugin)))
                 .register(MachineType.PACHINKO,new jp.pirijuggler.paper.game.pachinko.PachinkoGameEngine())
                 // Native adapter is available only for test-only placed cabinets:
                 // create/type and mobile seating stay release-gated until approval.
@@ -306,7 +307,7 @@ public final class MachineService implements Listener, CommandExecutor {
             if (args.length >= 2 && args[0].equalsIgnoreCase("event")) {
                 commandEvent(sender,args); return true;
             }
-            if (args.length < 2 || !args[0].equalsIgnoreCase("machine")) throw new DomainException("Usage: /piri machine create [JUGGLER|JUGGLER_GOD|JUGGLER_GOD_EXTREME|SKILL_STOP|OKIDOKI|GOD|DISC]|type <id> <type>|redefine <id>|remove <id>|list|info <id>, /piri godtest <id> <reset|normal|gg|god|red7|sgg|gzone|zzone|zgame>, /piri godrole <id> <role|clear>, /piri jgrole <id> <MISS|REPLAY|GRAPE|CHERRY|BELL|PIERO|BIG|REG|CHERRY_BIG|CHERRY_REG|PIERO_BIG|PIERO_REG|GOD|clear>, /piri jgstate <id>, /piri book extend <god|extreme>, /piri book export <god|extreme>, /piri key give [player], /piri setting <id> <1-6>, /piri reset daily <id|all>, /piri event status|next <profile|clear>, /piri recover status|cashout, /piri simulator <setting> <games>");
+            if (args.length < 2 || !args[0].equalsIgnoreCase("machine")) throw new DomainException("Usage: /piri machine create [JUGGLER|JUGGLER_GOD|JUGGLER_GOD_EXTREME|SKILL_STOP|NO_LCD|OKIDOKI|GOD|DISC]|type <id> <type>|redefine <id>|remove <id>|list|info <id>, /piri godtest <id> <reset|normal|gg|god|red7|sgg|gzone|zzone|zgame>, /piri godrole <id> <role|clear>, /piri jgrole <id> <MISS|REPLAY|GRAPE|CHERRY|BELL|PIERO|BIG|REG|CHERRY_BIG|CHERRY_REG|PIERO_BIG|PIERO_REG|GOD|clear>, /piri jgstate <id>, /piri book extend <god|extreme>, /piri book export <god|extreme>, /piri key give [player], /piri setting <id> <1-6>, /piri reset daily <id|all>, /piri event status|next <profile|clear>, /piri recover status|cashout, /piri simulator <setting> <games>");
             String action = args[1].toLowerCase(Locale.ROOT);
             if (action.equals("list") && args.length == 2) {
                 tell(sender, "MACHINES " + state.machines().stream().filter(m -> !m.deleted()).map(m -> Integer.toString(m.id())).toList()); return true;
@@ -973,9 +974,13 @@ public final class MachineService implements Listener, CommandExecutor {
                     // A third-stop hint is revealed to owner and spectators at the same
                     // visual completion point, not when the stop button was first pressed.
                     JsonObject payload=event.packet().payload();
-                    if(payload.has("settingHintColor")
+                    Machine cabinet=state.machine(machine);
+                    boolean noLcd=cabinet!=null&&cabinet.type()==MachineType.NO_LCD;
+                    // NO_LCD lamp/blue-icon state only travels in snapshots;
+                    // without this spectators see it one game late.
+                    if(noLcd||(payload.has("settingHintColor")
                             &&!"OFF".equals(payload.get("settingHintColor").getAsString())
-                            &&payload.has("stoppedMask")&&payload.get("stoppedMask").getAsInt()==7)
+                            &&payload.has("stoppedMask")&&payload.get("stoppedMask").getAsInt()==7))
                         remote.broadcastSnapshot(machine);
                 }else remote.publishOwnerPacket(machine,event.packet());
             }
